@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0A664F" />
+  <meta name="description" content="ShuttleSync — Fair badminton match rotation, team combinations, and server scheduler for mobile." />
+  <title>ShuttleSync — Badminton Court Scheduler</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app">
+    <!-- Top App Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="28" height="28">
+            <rect width="36" height="36" rx="10" fill="#0A664F"/>
+            <g transform="translate(18 18) rotate(-32)">
+              <path d="M-7 -7 L-2 3 L2 3 L7 -7 Z" fill="#FFFFFF"/>
+              <rect x="-2.5" y="2" width="5" height="2" rx="0.8" fill="#C8F135"/>
+              <path d="M-2.8 4 C-2.8 8, 2.8 8, 2.8 4 Z" fill="#FFFFFF"/>
+            </g>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>ShuttleSync</h1>
+          <span class="brand-subtitle" id="headerSubtitle">4 Players · 90 min · Doubles</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button class="icon-btn" id="btnSoundToggle" type="button" aria-label="Toggle timer sound" title="Timer sound">
+          <svg id="iconSoundOn" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg id="iconSoundOff" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="btnThemeToggle" type="button" aria-label="Toggle dark mode" title="Toggle theme">
+          <svg id="iconMoon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg id="iconSun" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"/>
+            <line x1="12" y1="1" x2="12" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="23"/>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
+            <line x1="1" y1="12" x2="3" y2="12"/>
+            <line x1="21" y1="12" x2="23" y2="12"/>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable View Area -->
+    <main class="app-main" id="appMain">
+
+      <!-- ==================== TAB 1: SETUP ==================== -->
+      <section class="view" id="view-setup" aria-label="Session Setup">
+        <div class="section-intro">
+          <h2>Plan Your Court Session</h2>
+          <p>Set players and court time — we balance every team combo, rest turn, and first serve.</p>
+        </div>
+
+        <!-- Players Card -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Players</h3>
+              <span class="muted-sm" id="playerCountHint">4 players on 1 court</span>
+            </div>
+            <button class="btn-chip-add" id="btnAddPlayer" type="button">+ Add Player</button>
+          </div>
+          <div class="player-list" id="setupPlayerList"></div>
+        </div>
+
+        <!-- Format & Time Card -->
+        <div class="card">
+          <div class="card-header">
+            <h3>Game Format</h3>
+          </div>
+          <div class="segmented" role="radiogroup" aria-label="Game format">
+            <button type="button" class="seg-btn active" id="modeDoubles" data-mode="doubles">
+              <span>Doubles</span>
+              <small>2 vs 2</small>
+            </button>
+            <button type="button" class="seg-btn" id="modeSingles" data-mode="singles">
+              <span>Singles</span>
+              <small>1 vs 1</small>
+            </button>
+          </div>
+          <p class="field-hint hidden" id="doublesHint">Add at least 4 players to enable Doubles (2v2).</p>
+
+          <div class="divider"></div>
+
+          <div class="field-group">
+            <div class="field-label-row">
+              <label for="durationSlider">Court Booking Time</label>
+              <strong class="accent-value" id="durationDisplay">90 min</strong>
+            </div>
+            <div class="chip-row" id="durationChips">
+              <button type="button" class="pill-chip" data-duration="45">45m</button>
+              <button type="button" class="pill-chip" data-duration="60">60m</button>
+              <button type="button" class="pill-chip active" data-duration="90">90m</button>
+              <button type="button" class="pill-chip" data-duration="120">120m</button>
+            </div>
+            <input type="range" id="durationSlider" class="range-slider" min="30" max="180" step="5" value="90" aria-label="Court duration in minutes" />
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="field-group">
+            <div class="field-label-row">
+              <label for="roundChips">Match Length</label>
+              <strong class="accent-value" id="roundDisplay">15 min / match</strong>
+            </div>
+            <div class="chip-row" id="roundChips">
+              <button type="button" class="pill-chip" data-round="10">10m</button>
+              <button type="button" class="pill-chip" data-round="11">11m</button>
+              <button type="button" class="pill-chip" data-round="12">12m</button>
+              <button type="button" class="pill-chip active" data-round="15">15m</button>
+              <button type="button" class="pill-chip" data-round="18">18m</button>
+            </div>
+          </div>
+
+          <div class="field-group" style="margin-top: 14px;">
+            <div class="field-label-row">
+              <label for="breakChips">Changeover Break</label>
+              <strong class="muted-value" id="breakDisplay">None</strong>
+            </div>
+            <div class="chip-row" id="breakChips">
+              <button type="button" class="pill-chip active" data-break="0">None</button>
+              <button type="button" class="pill-chip" data-break="1">1m</button>
+              <button type="button" class="pill-chip" data-break="2">2m</button>
+            </div>
+          </div>
+
+          <!-- Smart Recommendation Banner -->
+          <div class="smart-presets hidden" id="smartPresets">
+            <span class="smart-label">Smart Fits for 90 min</span>
+            <div class="smart-row" id="smartPresetBtns"></div>
+          </div>
+        </div>
+
+        <!-- Live Preview Summary -->
+        <div class="preview-banner" id="setupPreview">
+          <div class="preview-icon">🏸</div>
+          <div class="preview-text">
+            <strong id="previewHeadline">6 matches · 15 min each</strong>
+            <span id="previewSubline">Every doubles combination plays 2× · 90 of 90 min used</span>
+          </div>
+        </div>
+
+        <button type="button" class="btn-primary-lg" id="btnGenerateSchedule">
+          <span>Build Fair Schedule</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="5" y1="12" x2="19" y2="12"/>
+            <polyline points="12 5 19 12 12 19"/>
+          </svg>
+        </button>
+      </section>
+
+      <!-- ==================== TAB 2: LIVE COURT ==================== -->
+      <section class="view hidden" id="view-live" aria-label="Live Match">
+        <!-- Session Progress Bar -->
+        <div class="session-bar">
+          <div class="session-bar-top">
+            <span class="match-pill" id="liveMatchBadge">MATCH 1 OF 6</span>
+            <span class="time-slot-label" id="liveTimeSlot">0:00 – 0:15</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="sessionProgressFill" style="width: 16%"></div>
+          </div>
+        </div>
+
+        <!-- Interactive Badminton Court SVG Card -->
+        <div class="court-card">
+          <div class="court-team-strip top">
+            <span class="team-dot team-a"></span>
+            <span class="team-strip-label" id="courtTeamALabel">Team 1: Alex &amp; Maya</span>
+          </div>
+
+          <div class="court-svg-wrap" id="courtSvgWrap" aria-label="Badminton court player positions">
+            <!-- Dynamically rendered crisp SVG badminton court -->
+          </div>
+
+          <div class="court-team-strip bottom">
+            <span class="team-dot team-b"></span>
+            <span class="team-strip-label" id="courtTeamBLabel">Team 2: Sam &amp; Jordan</span>
+          </div>
+
+          <!-- Serve Instruction Callout -->
+          <div class="serve-callout" id="serveCallout">
+            <div class="serve-callout-left">
+              <span class="shuttle-badge" aria-hidden="true">🏸</span>
+              <div>
+                <div class="serve-title" id="serveTitle">Alex serves first</div>
+                <div class="serve-sub" id="serveSub">Right service court → to Sam</div>
+              </div>
+            </div>
+            <button type="button" class="btn-subtle-sm" id="btnCycleServer" title="Change starting server for this match">
+              Switch
+            </button>
+          </div>
+        </div>
+
+        <!-- Resting Players Strip (only visible when >4 players or singles with >2 players) -->
+        <div class="rest-strip hidden" id="liveRestStrip">
+          <span class="rest-label">Resting this round:</span>
+          <div class="rest-chips" id="liveRestChips"></div>
+        </div>
+
+        <!-- Live Countdown Timer Card -->
+        <div class="card timer-card">
+          <div class="timer-top">
+            <div>
+              <span class="timer-label">ROUND TIMER</span>
+              <div class="timer-readout" id="timerReadout">15:00</div>
+            </div>
+            <div class="timer-quick-btns">
+              <button type="button" class="btn-ghost-sm" id="btnTimerReset" title="Reset round timer">Reset</button>
+              <button type="button" class="btn-ghost-sm" id="btnTimerPlus1" title="Add 1 minute">+1m</button>
+            </div>
+          </div>
+
+          <div class="timer-bar-track">
+            <div class="timer-bar-fill" id="timerBarFill" style="width: 100%"></div>
+          </div>
+
+          <div class="timer-controls">
+            <button type="button" class="btn-timer-main" id="btnTimerToggle">
+              <svg id="iconPlay" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <polygon points="6 4 20 12 6 20 6 4"/>
+              </svg>
+              <svg id="iconPause" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <rect x="6" y="4" width="4" height="16" rx="1"/>
+                <rect x="14" y="4" width="4" height="16" rx="1"/>
+              </svg>
+              <span id="timerToggleLabel">Start Match</span>
+            </button>
+            <button type="button" class="btn-next-match" id="btnNextMatch">
+              <span id="nextMatchBtnLabel">Next Match</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Optional Live Scoreboard -->
+        <div class="card score-card">
+          <div class="card-header compact">
+            <h3>Quick Score <span class="muted-tag">Optional · to 21</span></h3>
+            <button type="button" class="btn-text-sm" id="btnResetScore">Clear</button>
+          </div>
+          <div class="score-grid">
+            <div class="score-box team-a-box">
+              <div class="score-team-name" id="scoreTeamAName">Alex &amp; Maya</div>
+              <div class="score-controls">
+                <button type="button" class="score-btn" id="btnScoreAMinus" aria-label="Decrease Team 1 score">−</button>
+                <span class="score-val" id="scoreAVal">0</span>
+                <button type="button" class="score-btn plus" id="btnScoreAPlus" aria-label="Increase Team 1 score">+</button>
+              </div>
+            </div>
+            <div class="score-vs">VS</div>
+            <div class="score-box team-b-box">
+              <div class="score-team-name" id="scoreTeamBName">Sam &amp; Jordan</div>
+              <div class="score-controls">
+                <button type="button" class="score-btn" id="btnScoreBMinus" aria-label="Decrease Team 2 score">−</button>
+                <span class="score-val" id="scoreBVal">0</span>
+                <button type="button" class="score-btn plus" id="btnScoreBPlus" aria-label="Increase Team 2 score">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="service-rule-hint" id="serviceRuleHint">
+            Score 0–0 (Even) · Serving from Right service court
+          </div>
+        </div>
+
+        <!-- Up Next Card -->
+        <div class="up-next-card" id="upNextCard">
+          <div class="up-next-header">
+            <span class="up-next-tag">UP NEXT</span>
+            <span class="up-next-time" id="upNextTime">0:15 – 0:30</span>
+          </div>
+          <div class="up-next-body" id="upNextBody"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: SCHEDULE ==================== -->
+      <section class="view hidden" id="view-schedule" aria-label="Full Schedule">
+        <div class="schedule-toolbar">
+          <div>
+            <h2>Match Schedule</h2>
+            <p class="muted-sm" id="scheduleMeta">6 matches · 90 min · Doubles</p>
+          </div>
+          <div class="toolbar-btns">
+            <button type="button" class="btn-outline-sm" id="btnShuffleSchedule" title="Shuffle order while preserving fairness">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="16 3 21 3 21 8"/>
+                <line x1="4" y1="20" x2="21" y2="3"/>
+                <polyline points="21 16 21 21 16 21"/>
+                <line x1="15" y1="15" x2="21" y2="21"/>
+                <line x1="4" y1="4" x2="9" y2="9"/>
+              </svg>
+              Shuffle
+            </button>
+            <button type="button" class="btn-outline-sm" id="btnShareSchedule" title="Copy schedule to share">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              Copy
+            </button>
+          </div>
+        </div>
+
+        <div class="match-timeline" id="matchTimeline"></div>
+      </section>
+
+      <!-- ==================== TAB 4: FAIRNESS ==================== -->
+      <section class="view hidden" id="view-fairness" aria-label="Fairness Breakdown">
+        <div class="fairness-hero" id="fairnessHero">
+          <div class="fairness-ring">
+            <span class="fairness-pct" id="fairnessPct">100%</span>
+            <span class="fairness-word">FAIR</span>
+          </div>
+          <div class="fairness-summary">
+            <h2 id="fairnessTitle">Balanced Rotation</h2>
+            <ul class="fairness-checks" id="fairnessChecks"></ul>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Player Equal-Chance Breakdown</h3>
+            <span class="muted-sm" id="fairnessTotalMin">90 min total</span>
+          </div>
+          <div class="player-stats-list" id="playerStatsList"></div>
+        </div>
+
+        <div class="card" id="pairingsCard">
+          <div class="card-header">
+            <h3 id="pairingsTitle">Team Combinations</h3>
+            <span class="muted-sm" id="pairingsSubtitle">Partners &amp; opponents</span>
+          </div>
+          <div class="pairings-grid" id="pairingsGrid"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav" aria-label="Main Navigation">
+      <button type="button" class="nav-item active" data-tab="setup" id="nav-setup">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+          <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+          <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+          <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+        </svg>
+        <span>Setup</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="live" id="nav-live">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"/>
+        </svg>
+        <span>Live</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="schedule" id="nav-schedule">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+          <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+          <line x1="3" y1="10" x2="21" y2="10"/>
+          <line x1="8" y1="14" x2="16" y2="14"/><line x1="8" y1="18" x2="13" y2="18"/>
+        </svg>
+        <span>Schedule</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="fairness" id="nav-fairness">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="20" x2="18" y2="10"/>
+          <line x1="12" y1="20" x2="12" y2="4"/>
+          <line x1="6" y1="20" x2="6" y2="14"/>
+        </svg>
+        <span>Fairness</span>
+      </button>
+    </nav>
+
+    <!-- Toast Notification -->
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script defer src="scheduler.js"></script>
+  <script defer src="app.js"></script>
+</body>
+</html>
