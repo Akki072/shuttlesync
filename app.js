@@ -1,13 +1,18 @@
 /**
- * ShuttleSync Mobile Web App Controller
+ * ShuttleSync Mobile Web App Controller (Multi-Court + Manual Score Edition)
  */
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'shuttlesync_state_v1';
+  const STORAGE_KEY = 'shuttlesync_state_v2';
   const S = window.ShuttleScheduler;
 
-  const DEFAULT_NAMES = ['Alex', 'Maya', 'Sam', 'Jordan', 'Priya', 'Liam', 'Chloe', 'Devon'];
+  const DEFAULT_NAMES = [
+    'Alex', 'Maya', 'Sam', 'Jordan',
+    'Priya', 'Liam', 'Chloe', 'Devon',
+    'Rohan', 'Elena', 'Noah', 'Zara',
+    'Kai', 'Nina', 'Omar', 'Tessa',
+  ];
 
   // ==================== APP STATE ====================
   let state = {
@@ -15,6 +20,7 @@
     soundEnabled: true,
     activeTab: 'setup',
     config: {
+      courts: 1,
       players: [
         { id: 'p1', name: 'Alex', color: S.PLAYER_COLORS[0] },
         { id: 'p2', name: 'Maya', color: S.PLAYER_COLORS[1] },
@@ -27,7 +33,8 @@
       breakMinutes: 0,
     },
     schedule: null,
-    currentMatchIndex: 0,
+    currentRoundIndex: 0,
+    selectedCourtIndex: 0,
     timerRemainingSec: 15 * 60,
     timerRunning: false,
   };
@@ -53,10 +60,21 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.config && Array.isArray(parsed.config.players) && parsed.config.players.length >= 2) {
+      if (
+        parsed &&
+        parsed.config &&
+        Array.isArray(parsed.config.players) &&
+        parsed.config.players.length >= 2 &&
+        parsed.schedule &&
+        Array.isArray(parsed.schedule.rounds)
+      ) {
         state = {
           ...state,
           ...parsed,
+          config: {
+            courts: 1,
+            ...parsed.config,
+          },
           timerRunning: false,
         };
         return true;
@@ -90,9 +108,7 @@
         osc.start(now + idx * 0.14);
         osc.stop(now + idx * 0.14 + 0.38);
       });
-    } catch (_) {
-      // AudioContext may be blocked before gesture
-    }
+    } catch (_) {}
   }
 
   // ==================== TOAST ====================
@@ -129,8 +145,11 @@
 
   function updateHeaderSubtitle() {
     const n = state.config.players.length;
-    const modeLabel = state.config.mode === 'doubles' && n >= 4 ? 'Doubles' : 'Singles';
-    document.getElementById('headerSubtitle').textContent = `${n} Players · ${state.config.totalMinutes} min · ${modeLabel}`;
+    const mode = state.config.mode === 'doubles' && n >= 4 ? 'doubles' : 'singles';
+    const effCourts = S.getEffectiveCourts(state.config.courts, n, mode);
+    const modeLabel = mode === 'doubles' ? 'Doubles' : 'Singles';
+    const courtLabel = effCourts === 1 ? '1 Court' : `${effCourts} Courts`;
+    document.getElementById('headerSubtitle').textContent = `${n} Players · ${courtLabel} · ${state.config.totalMinutes} min · ${modeLabel}`;
   }
 
   function applyTheme() {
@@ -143,6 +162,24 @@
   function applySoundIcon() {
     document.getElementById('iconSoundOn').classList.toggle('hidden', !state.soundEnabled);
     document.getElementById('iconSoundOff').classList.toggle('hidden', state.soundEnabled);
+  }
+
+  function addPlayersUpTo(targetCount) {
+    const cfg = state.config;
+    const maxP = 16;
+    const goal = Math.min(maxP, targetCount);
+    while (cfg.players.length < goal) {
+      const usedNames = new Set(cfg.players.map((p) => p.name.toLowerCase()));
+      const nextName =
+        DEFAULT_NAMES.find((name) => !usedNames.has(name.toLowerCase())) ||
+        `Player ${cfg.players.length + 1}`;
+      const newId = `p${Date.now().toString(36).slice(-4)}${cfg.players.length}`;
+      cfg.players.push({
+        id: newId,
+        name: nextName,
+        color: S.PLAYER_COLORS[cfg.players.length % S.PLAYER_COLORS.length],
+      });
+    }
   }
 
   // ==================== NAVIGATION ====================
@@ -168,6 +205,7 @@
     cfg.mode = effectiveMode;
 
     state.schedule = S.generateSchedule({
+      courts: cfg.courts,
       players: cfg.players,
       mode: effectiveMode,
       totalMinutes: cfg.totalMinutes,
@@ -176,9 +214,10 @@
       seed: typeof seedOverride === 'number' ? seedOverride : Math.floor(Math.random() * 1e7),
     });
 
-    state.currentMatchIndex = 0;
-    const firstMatch = state.schedule.matches[0];
-    state.timerRemainingSec = (firstMatch ? firstMatch.durationMin : cfg.roundMinutes) * 60;
+    state.currentRoundIndex = 0;
+    state.selectedCourtIndex = 0;
+    const firstRound = state.schedule.rounds[0];
+    state.timerRemainingSec = (firstRound ? firstRound.durationMin : cfg.roundMinutes) * 60;
 
     updateHeaderSubtitle();
     saveState();
@@ -187,6 +226,31 @@
   // ==================== SETUP VIEW ====================
   function renderSetupView() {
     const cfg = state.config;
+    const effectiveMode = cfg.players.length < 4 ? 'singles' : cfg.mode;
+    const perCourt = effectiveMode === 'doubles' ? 4 : 2;
+    const effCourts = S.getEffectiveCourts(cfg.courts, cfg.players.length, effectiveMode);
+
+    // Courts chips
+    document.getElementById('courtsDisplay').textContent =
+      cfg.courts === 1 ? '1 court' : `${cfg.courts} courts`;
+    document.querySelectorAll('#courtChips .pill-chip').forEach((c) => {
+      c.classList.toggle('active', Number(c.dataset.courts) === cfg.courts);
+    });
+
+    // Court capacity helper banner if user picked more courts than current players can fill
+    const neededForRequested = cfg.courts * perCourt;
+    const capBanner = document.getElementById('courtCapacityBanner');
+    if (cfg.courts > 1 && cfg.players.length < neededForRequested) {
+      const missing = neededForRequested - cfg.players.length;
+      capBanner.classList.remove('hidden');
+      document.getElementById('courtCapacityText').textContent =
+        `Need ${neededForRequested}+ players to fill ${cfg.courts} ${effectiveMode === 'doubles' ? 'Doubles' : 'Singles'} courts (${effCourts} active now).`;
+      document.getElementById('btnAutoFillPlayers').textContent = `+ Add ${missing}`;
+    } else {
+      capBanner.classList.add('hidden');
+    }
+
+    // Players list
     const listEl = document.getElementById('setupPlayerList');
     listEl.innerHTML = '';
 
@@ -207,7 +271,6 @@
       listEl.appendChild(row);
     });
 
-    // Bind player name inputs
     listEl.querySelectorAll('.player-input').forEach((input) => {
       input.addEventListener('input', (e) => {
         const pid = e.target.getAttribute('data-pid');
@@ -222,7 +285,6 @@
       });
     });
 
-    // Bind remove buttons
     listEl.querySelectorAll('.player-remove-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const pid = btn.getAttribute('data-remove');
@@ -236,11 +298,13 @@
       });
     });
 
-    document.getElementById('btnAddPlayer').disabled = cfg.players.length >= 8;
+    document.getElementById('btnAddPlayer').disabled = cfg.players.length >= 16;
+    const spotsPerRound = effCourts * perCourt;
+    const restingCount = Math.max(0, cfg.players.length - spotsPerRound);
     document.getElementById('playerCountHint').textContent =
-      cfg.players.length === 4 && cfg.mode === 'doubles'
-        ? '4 players · All on court every match'
-        : `${cfg.players.length} players · Auto-rotating on 1 court`;
+      restingCount === 0
+        ? `${cfg.players.length} players · All on court across ${effCourts} ${effCourts === 1 ? 'court' : 'courts'}`
+        : `${cfg.players.length} players · ${spotsPerRound} playing, ${restingCount} resting per round`;
 
     // Mode toggle
     const doublesBtn = document.getElementById('modeDoubles');
@@ -260,14 +324,14 @@
     });
 
     // Round length controls
-    document.getElementById('roundDisplay').textContent = `${cfg.roundMinutes} min / match`;
+    document.getElementById('roundDisplay').textContent = `${cfg.roundMinutes} min / round`;
     document.querySelectorAll('#roundChips .pill-chip').forEach((c) => {
       c.classList.toggle('active', Number(c.dataset.round) === cfg.roundMinutes);
     });
 
     // Break controls
     document.getElementById('breakDisplay').textContent =
-      cfg.breakMinutes === 0 ? 'None' : `${cfg.breakMinutes} min between matches`;
+      cfg.breakMinutes === 0 ? 'None' : `${cfg.breakMinutes} min between rounds`;
     document.querySelectorAll('#breakChips .pill-chip').forEach((c) => {
       c.classList.toggle('active', Number(c.dataset.break) === cfg.breakMinutes);
     });
@@ -281,9 +345,9 @@
     const cfg = state.config;
     const box = document.getElementById('smartPresets');
     const row = document.getElementById('smartPresetBtns');
+    const effCourts = S.getEffectiveCourts(cfg.courts, cfg.players.length, cfg.mode);
 
-    // Offer helpful presets tailored to 4 players & 90 min (or general 90 min)
-    if (cfg.totalMinutes === 90 && cfg.players.length === 4 && cfg.mode === 'doubles') {
+    if (cfg.totalMinutes === 90 && effCourts === 1 && cfg.players.length === 4 && cfg.mode === 'doubles') {
       box.classList.remove('hidden');
       const presets = [
         { label: '6 × 15m (Every combo 2×)', round: 15, brk: 0 },
@@ -320,27 +384,34 @@
     const n = cfg.players.length;
     const mode = n < 4 ? 'singles' : cfg.mode;
     const perCourt = mode === 'doubles' ? 4 : 2;
-    const headline = `${timing.matchCount} ${timing.matchCount === 1 ? 'match' : 'matches'} · ${timing.roundMinutes} min each`;
+    const effCourts = S.getEffectiveCourts(cfg.courts, n, mode);
+    const totalMatches = timing.roundCount * effCourts;
+
+    const headline =
+      effCourts === 1
+        ? `${timing.roundCount} ${timing.roundCount === 1 ? 'match' : 'matches'} · ${timing.roundMinutes} min each`
+        : `${timing.roundCount} rounds · ${effCourts} courts (${totalMatches} matches)`;
 
     let balanceNote = '';
-    if (mode === 'doubles' && n === 4) {
-      if (timing.matchCount % 3 === 0) {
-        balanceNote = `All 3 team combos play ${timing.matchCount / 3}× each`;
-      } else if (timing.matchCount % 4 === 0) {
-        balanceNote = `Exact ${timing.matchCount / 4} first-serves per player`;
+    if (effCourts === 1 && mode === 'doubles' && n === 4) {
+      if (timing.roundCount % 3 === 0) {
+        balanceNote = `All 3 team combos play ${timing.roundCount / 3}× each`;
+      } else if (timing.roundCount % 4 === 0) {
+        balanceNote = `Exact ${timing.roundCount / 4} first-serves per player`;
       } else {
         balanceNote = `Balanced partnerships & serves`;
       }
-    } else if (n > perCourt) {
-      const avgGames = ((timing.matchCount * perCourt) / n).toFixed(1).replace(/\.0$/, '');
-      balanceNote = `~${avgGames} matches each · fair rest rotation`;
     } else {
-      balanceNote = `Alternating first serves every game`;
+      const avgGames = ((totalMatches * perCourt) / n).toFixed(1).replace(/\.0$/, '');
+      balanceNote =
+        n > effCourts * perCourt
+          ? `~${avgGames} games each · balanced courts & rest`
+          : `${avgGames} games each · rotating courts & teams`;
     }
 
     const usedNote =
       timing.leftoverMinutes > 0
-        ? `${timing.usedMinutes}/${timing.totalMinutes} min (${timing.leftoverMinutes}m buffer)`
+        ? `${timing.usedMinutes}/${timing.totalMinutes} min`
         : `Full ${timing.totalMinutes} min used`;
 
     document.getElementById('previewHeadline').textContent = headline;
@@ -349,46 +420,81 @@
 
   // ==================== LIVE VIEW ====================
   function renderLiveView() {
-    if (!state.schedule || !state.schedule.matches.length) {
+    if (!state.schedule || !state.schedule.rounds || !state.schedule.rounds.length) {
       buildNewSchedule();
     }
 
     const sch = state.schedule;
-    const idx = Math.max(0, Math.min(state.currentMatchIndex, sch.matches.length - 1));
-    state.currentMatchIndex = idx;
-    const match = sch.matches[idx];
+    const rIdx = Math.max(0, Math.min(state.currentRoundIndex, sch.rounds.length - 1));
+    state.currentRoundIndex = rIdx;
+    const round = sch.rounds[rIdx];
+
+    const cIdx = Math.max(0, Math.min(state.selectedCourtIndex, round.games.length - 1));
+    state.selectedCourtIndex = cIdx;
+    const game = round.games[cIdx];
+    const isMultiCourt = round.games.length > 1;
 
     // Header progress
-    document.getElementById('liveMatchBadge').textContent = `MATCH ${match.matchNumber} OF ${sch.matches.length}`;
-    document.getElementById('liveTimeSlot').textContent = S.formatMinutesRange(match.startMin, match.endMin);
-    const pct = ((idx + 1) / sch.matches.length) * 100;
+    const roundWord = isMultiCourt ? 'ROUND' : 'MATCH';
+    document.getElementById('liveMatchBadge').textContent = `${roundWord} ${round.roundNumber} OF ${sch.rounds.length}`;
+    document.getElementById('liveTimeSlot').textContent = S.formatMinutesRange(round.startMin, round.endMin);
+    const pct = ((rIdx + 1) / sch.rounds.length) * 100;
     document.getElementById('sessionProgressFill').style.width = `${pct}%`;
 
-    const teamANames = match.teamA.map((id) => getPlayerById(id)?.name || id).join(' & ');
-    const teamBNames = match.teamB.map((id) => getPlayerById(id)?.name || id).join(' & ');
+    // Multi-court selector pills
+    const courtTabsEl = document.getElementById('liveCourtTabs');
+    const courtLabelTag = document.getElementById('liveCourtLabelTag');
+    if (isMultiCourt) {
+      courtTabsEl.classList.remove('hidden');
+      courtLabelTag.classList.remove('hidden');
+      courtLabelTag.textContent = `COURT ${game.courtNumber}`;
+      courtTabsEl.innerHTML = round.games
+        .map(
+          (g, idx) => `
+          <button type="button" class="court-tab-btn ${idx === cIdx ? 'active' : ''}" data-cidx="${idx}" role="tab" aria-selected="${idx === cIdx}">
+            <span class="ct-name">Court ${g.courtNumber}</span>
+            <span class="ct-score">${g.scoreA} – ${g.scoreB}</span>
+          </button>
+        `
+        )
+        .join('');
+      courtTabsEl.querySelectorAll('.court-tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.selectedCourtIndex = Number(btn.dataset.cidx);
+          saveState();
+          renderLiveView();
+        });
+      });
+    } else {
+      courtTabsEl.classList.add('hidden');
+      courtLabelTag.classList.add('hidden');
+    }
+
+    const teamANames = game.teamA.map((id) => getPlayerById(id)?.name || id).join(' & ');
+    const teamBNames = game.teamB.map((id) => getPlayerById(id)?.name || id).join(' & ');
 
     document.getElementById('courtTeamALabel').textContent = `Team 1: ${teamANames}`;
     document.getElementById('courtTeamBLabel').textContent = `Team 2: ${teamBNames}`;
 
-    // Determine active server & court side based on badminton score rules
-    const server = getPlayerById(match.firstServerId);
-    const receiver = getPlayerById(match.receiverId);
-    const servingTeamScore = match.servingTeam === 'A' ? match.scoreA : match.scoreB;
+    // Serve rule & court side
+    const server = getPlayerById(game.firstServerId);
+    const receiver = getPlayerById(game.receiverId);
+    const servingTeamScore = game.servingTeam === 'A' ? game.scoreA : game.scoreB;
     const isEvenScore = servingTeamScore % 2 === 0;
     const serveBoxText = isEvenScore ? 'Right service court' : 'Left service court';
 
     document.getElementById('serveTitle').textContent = `${server ? server.name : ''} serves first`;
     document.getElementById('serveSub').textContent = `${serveBoxText}${receiver ? ` → to ${receiver.name}` : ''}`;
 
-    // Render SVG Badminton Court
-    renderCourtSvg(match, isEvenScore);
+    // Render SVG Court
+    renderCourtSvg(game, isEvenScore);
 
     // Resting strip
     const restStrip = document.getElementById('liveRestStrip');
     const restChips = document.getElementById('liveRestChips');
-    if (match.resting && match.resting.length > 0) {
+    if (round.resting && round.resting.length > 0) {
       restStrip.classList.remove('hidden');
-      restChips.innerHTML = match.resting
+      restChips.innerHTML = round.resting
         .map((id) => {
           const p = getPlayerById(id);
           if (!p) return '';
@@ -399,68 +505,138 @@
       restStrip.classList.add('hidden');
     }
 
-    // Scoreboard
+    // Manual Scoreboard
+    document.getElementById('scoreCardTitle').innerHTML = isMultiCourt
+      ? `Court ${game.courtNumber} Score <span class="muted-tag">Type score · 0–30</span>`
+      : `Match Score <span class="muted-tag">Type score · 0–30</span>`;
     document.getElementById('scoreTeamAName').textContent = teamANames;
     document.getElementById('scoreTeamBName').textContent = teamBNames;
-    document.getElementById('scoreAVal').textContent = match.scoreA;
-    document.getElementById('scoreBVal').textContent = match.scoreB;
+
+    const inputA = document.getElementById('inputScoreA');
+    const inputB = document.getElementById('inputScoreB');
+    if (document.activeElement !== inputA) inputA.value = game.scoreA;
+    if (document.activeElement !== inputB) inputB.value = game.scoreB;
+
     document.getElementById('serviceRuleHint').textContent =
-      `Score ${match.scoreA}–${match.scoreB} (${isEvenScore ? 'Even' : 'Odd'}) · ${server ? server.name : 'Server'} on ${serveBoxText}`;
+      `Score ${game.scoreA}–${game.scoreB} (${isEvenScore ? 'Even' : 'Odd'}) · ${server ? server.name : 'Server'} on ${serveBoxText}`;
+
+    // All Courts Overview Card (only when >1 court)
+    const allCourtsCard = document.getElementById('liveAllCourtsCard');
+    const allCourtsList = document.getElementById('liveAllCourtsList');
+    if (isMultiCourt) {
+      allCourtsCard.classList.remove('hidden');
+      allCourtsList.innerHTML = round.games
+        .map((g, idx) => {
+          const tA = g.teamA.map((id) => getPlayerById(id)?.name || id).join(' & ');
+          const tB = g.teamB.map((id) => getPlayerById(id)?.name || id).join(' & ');
+          const srv = getPlayerById(g.firstServerId)?.name || '';
+          return `
+            <div class="mini-court-row ${idx === cIdx ? 'active' : ''}" data-cidx="${idx}">
+              <div class="mini-court-info">
+                <span class="mini-court-title">Court ${g.courtNumber} · 🏸 ${escapeHtml(srv)}</span>
+                <span class="mini-court-teams">${escapeHtml(tA)} vs ${escapeHtml(tB)}</span>
+              </div>
+              <span class="mini-court-score">${g.scoreA} – ${g.scoreB}</span>
+            </div>
+          `;
+        })
+        .join('');
+      allCourtsList.querySelectorAll('.mini-court-row').forEach((row) => {
+        row.addEventListener('click', () => {
+          state.selectedCourtIndex = Number(row.dataset.cidx);
+          saveState();
+          renderLiveView();
+          document.getElementById('appMain').scrollTop = 0;
+        });
+      });
+    } else {
+      allCourtsCard.classList.add('hidden');
+    }
 
     // Timer UI
     renderTimerUI();
 
-    // Next Match Button Label
-    const isLast = idx >= sch.matches.length - 1;
-    document.getElementById('nextMatchBtnLabel').textContent = isLast ? 'Finish Session' : 'Next Match';
+    // Next Round button label
+    const isLast = rIdx >= sch.rounds.length - 1;
+    document.getElementById('nextMatchBtnLabel').textContent = isLast
+      ? 'Finish Session'
+      : isMultiCourt
+      ? 'Next Round'
+      : 'Next Match';
 
     // Up Next Card
     const upNextCard = document.getElementById('upNextCard');
     if (!isLast) {
-      const next = sch.matches[idx + 1];
-      const nextA = next.teamA.map((id) => getPlayerById(id)?.name || id).join(' & ');
-      const nextB = next.teamB.map((id) => getPlayerById(id)?.name || id).join(' & ');
-      const nextSrv = getPlayerById(next.firstServerId)?.name || '';
+      const next = sch.rounds[rIdx + 1];
       upNextCard.classList.remove('hidden');
-      document.getElementById('upNextTime').textContent = `Match ${next.matchNumber} · ${S.formatMinutesRange(next.startMin, next.endMin)}`;
-      document.getElementById('upNextBody').innerHTML = `
-        <div>${escapeHtml(nextA)} <span style="color:var(--text-muted);font-weight:500;">vs</span> ${escapeHtml(nextB)}</div>
-        <div style="font-size:0.78rem;color:var(--emerald);">🏸 First serve: ${escapeHtml(nextSrv)}</div>
-      `;
+      document.getElementById('upNextTime').textContent =
+        `${isMultiCourt ? 'Round' : 'Match'} ${next.roundNumber} · ${S.formatMinutesRange(next.startMin, next.endMin)}`;
+      document.getElementById('upNextBody').innerHTML = next.games
+        .map((ng) => {
+          const nA = ng.teamA.map((id) => getPlayerById(id)?.name || id).join(' & ');
+          const nB = ng.teamB.map((id) => getPlayerById(id)?.name || id).join(' & ');
+          const nSrv = getPlayerById(ng.firstServerId)?.name || '';
+          const prefix = isMultiCourt ? `<strong>C${ng.courtNumber}:</strong> ` : '';
+          return `
+            <div style="margin-bottom:4px;">
+              <div>${prefix}${escapeHtml(nA)} <span style="color:var(--text-muted);font-weight:500;">vs</span> ${escapeHtml(nB)}</div>
+              <div style="font-size:0.76rem;color:var(--emerald);">🏸 First serve: ${escapeHtml(nSrv)}</div>
+            </div>
+          `;
+        })
+        .join('');
     } else {
       upNextCard.classList.remove('hidden');
       document.getElementById('upNextTime').textContent = 'Final Round';
       document.getElementById('upNextBody').innerHTML = `
-        <div>Last match of the ${sch.timing.totalMinutes}-minute session!</div>
+        <div>Last round of the ${sch.timing.totalMinutes}-minute session!</div>
         <div style="font-size:0.78rem;color:var(--text-muted);">Check the Fairness tab to view everyone's stats.</div>
       `;
     }
   }
 
   /**
-   * Renders an authentic top-down badminton court SVG with players in Left/Right service boxes
-   * and a glowing diagonal serve indicator arrow.
+   * Lightweight update when user is actively typing a score so input focus isn't disturbed.
    */
-  function renderCourtSvg(match, isEvenScore) {
+  function updateLiveScoreVisualsOnly() {
+    const sch = state.schedule;
+    if (!sch) return;
+    const round = sch.rounds[state.currentRoundIndex];
+    const game = round.games[state.selectedCourtIndex];
+    const server = getPlayerById(game.firstServerId);
+    const receiver = getPlayerById(game.receiverId);
+    const servingTeamScore = game.servingTeam === 'A' ? game.scoreA : game.scoreB;
+    const isEvenScore = servingTeamScore % 2 === 0;
+    const serveBoxText = isEvenScore ? 'Right service court' : 'Left service court';
+
+    document.getElementById('serveSub').textContent = `${serveBoxText}${receiver ? ` → to ${receiver.name}` : ''}`;
+    document.getElementById('serviceRuleHint').textContent =
+      `Score ${game.scoreA}–${game.scoreB} (${isEvenScore ? 'Even' : 'Odd'}) · ${server ? server.name : 'Server'} on ${serveBoxText}`;
+
+    renderCourtSvg(game, isEvenScore);
+
+    // Update multi-court tab badge & overview score if multi-court
+    if (round.games.length > 1) {
+      const tabScore = document.querySelector(`.court-tab-btn[data-cidx="${state.selectedCourtIndex}"] .ct-score`);
+      if (tabScore) tabScore.textContent = `${game.scoreA} – ${game.scoreB}`;
+      const rowScore = document.querySelector(`.mini-court-row[data-cidx="${state.selectedCourtIndex}"] .mini-court-score`);
+      if (rowScore) rowScore.textContent = `${game.scoreA} – ${game.scoreB}`;
+    }
+  }
+
+  function renderCourtSvg(game, isEvenScore) {
     const wrap = document.getElementById('courtSvgWrap');
-    const isDoubles = match.teamA.length === 2;
+    const isDoubles = game.teamA.length === 2;
 
-    // Court coordinate system: viewBox 0 0 360 250
-    // Top half = Team A (facing down, so Team A's RIGHT court is viewer's LEFT x=95, LEFT court is viewer's RIGHT x=265)
-    // Bottom half = Team B (facing up, so Team B's RIGHT court is viewer's RIGHT x=265, LEFT court is viewer's LEFT x=95)
-    // Note: Right court <-> Right court is diagonally opposite! (95,62) <-> (265,188)
-    //       Left court <-> Left court is diagonally opposite! (265,62) <-> (95,188)
-
-    const pA0 = getPlayerById(match.teamA[0]);
-    const pA1 = match.teamA[1] ? getPlayerById(match.teamA[1]) : null;
-    const pB0 = getPlayerById(match.teamB[0]);
-    const pB1 = match.teamB[1] ? getPlayerById(match.teamB[1]) : null;
+    const pA0 = getPlayerById(game.teamA[0]);
+    const pA1 = game.teamA[1] ? getPlayerById(game.teamA[1]) : null;
+    const pB0 = getPlayerById(game.teamB[0]);
+    const pB1 = game.teamB[1] ? getPlayerById(game.teamB[1]) : null;
 
     const nodes = [];
     const positions = {};
 
     if (isDoubles) {
-      // If even score, index 0 (server/receiver) is on Right service court; if odd, flip left/right
       const aRightX = isEvenScore ? 105 : 255;
       const aLeftX = isEvenScore ? 255 : 105;
       const bRightX = isEvenScore ? 255 : 105;
@@ -477,10 +653,9 @@
       if (pB0) { positions[pB0.id] = { x: bX, y: 186 }; nodes.push({ p: pB0, ...positions[pB0.id], team: 'B' }); }
     }
 
-    const srvPos = positions[match.firstServerId];
-    const rcvPos = positions[match.receiverId];
+    const srvPos = positions[game.firstServerId];
+    const rcvPos = positions[game.receiverId];
 
-    // Highlight active service box quadrant
     let serveBoxRect = '';
     if (srvPos) {
       const bx = srvPos.x < 180 ? 22 : 180;
@@ -488,7 +663,6 @@
       serveBoxRect = `<rect x="${bx}" y="${by}" width="158" height="109" fill="#C8F135" fill-opacity="0.12" />`;
     }
 
-    // Diagonal serve arrow
     let arrowSvg = '';
     if (srvPos && rcvPos) {
       const dx = rcvPos.x - srvPos.x;
@@ -510,7 +684,7 @@
 
     const playersSvg = nodes
       .map(({ p, x, y, team }) => {
-        const isSrv = p.id === match.firstServerId;
+        const isSrv = p.id === game.firstServerId;
         const ringColor = isSrv ? '#C8F135' : team === 'A' ? '#34D399' : '#FB8C72';
         const shortName = p.name.length > 10 ? p.name.slice(0, 9) + '…' : p.name;
 
@@ -547,36 +721,25 @@
           </marker>
         </defs>
 
-        <!-- Outer court floor -->
         <rect x="0" y="0" width="360" height="250" fill="url(#courtGrad)"/>
-
-        <!-- Highlight active server quadrant -->
         ${serveBoxRect}
 
-        <!-- Outer Doubles Boundary -->
         <rect x="22" y="16" width="316" height="218" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="2"/>
-        <!-- Singles Sidelines -->
         <line x1="38" y1="16" x2="38" y2="234" stroke="rgba(255,255,255,0.42)" stroke-width="1.4"/>
         <line x1="322" y1="16" x2="322" y2="234" stroke="rgba(255,255,255,0.42)" stroke-width="1.4"/>
-        <!-- Back Doubles Long Service Lines -->
         <line x1="22" y1="30" x2="338" y2="30" stroke="rgba(255,255,255,0.42)" stroke-width="1.4"/>
         <line x1="22" y1="220" x2="338" y2="220" stroke="rgba(255,255,255,0.42)" stroke-width="1.4"/>
-        <!-- Short Service Lines -->
         <line x1="22" y1="96" x2="338" y2="96" stroke="rgba(255,255,255,0.65)" stroke-width="1.6"/>
         <line x1="22" y1="154" x2="338" y2="154" stroke="rgba(255,255,255,0.65)" stroke-width="1.6"/>
-        <!-- Center Service Lines -->
         <line x1="180" y1="16" x2="180" y2="96" stroke="rgba(255,255,255,0.65)" stroke-width="1.6"/>
         <line x1="180" y1="154" x2="180" y2="234" stroke="rgba(255,255,255,0.65)" stroke-width="1.6"/>
 
-        <!-- Serve Arrow -->
         ${arrowSvg}
 
-        <!-- NET -->
         <line x1="14" y1="125" x2="346" y2="125" stroke="#FFFFFF" stroke-width="3" stroke-dasharray="5 3"/>
         <rect x="155" y="116" width="50" height="18" rx="9" fill="#074435" stroke="rgba(255,255,255,0.45)" stroke-width="1"/>
         <text x="180" y="128.5" text-anchor="middle" fill="#FFFFFF" font-size="9" font-weight="800" letter-spacing="1.2" font-family="Plus Jakarta Sans, sans-serif">NET</text>
 
-        <!-- Players -->
         ${playersSvg}
       </svg>
     `;
@@ -584,8 +747,8 @@
 
   // ==================== TIMER CONTROLS ====================
   function renderTimerUI() {
-    const match = state.schedule?.matches[state.currentMatchIndex];
-    const totalSec = (match ? match.durationMin : state.config.roundMinutes) * 60;
+    const round = state.schedule?.rounds[state.currentRoundIndex];
+    const totalSec = (round ? round.durationMin : state.config.roundMinutes) * 60;
     const rem = state.timerRemainingSec;
     const pct = totalSec > 0 ? Math.max(0, Math.min(100, (rem / totalSec) * 100)) : 0;
     const ending = rem <= 60;
@@ -602,18 +765,19 @@
     btn.classList.toggle('running', state.timerRunning);
     document.getElementById('iconPlay').classList.toggle('hidden', state.timerRunning);
     document.getElementById('iconPause').classList.toggle('hidden', !state.timerRunning);
+    const labelUnit = (state.schedule?.activeCourts || 1) > 1 ? 'Round' : 'Match';
     document.getElementById('timerToggleLabel').textContent = state.timerRunning
       ? 'Pause'
       : rem < totalSec && rem > 0
       ? 'Resume'
-      : 'Start Match';
+      : `Start ${labelUnit}`;
   }
 
   function startTimer() {
     if (state.timerRunning) return;
     if (state.timerRemainingSec <= 0) {
-      const m = state.schedule.matches[state.currentMatchIndex];
-      state.timerRemainingSec = (m ? m.durationMin : state.config.roundMinutes) * 60;
+      const r = state.schedule.rounds[state.currentRoundIndex];
+      state.timerRemainingSec = (r ? r.durationMin : state.config.roundMinutes) * 60;
     }
     state.timerRunning = true;
     renderTimerUI();
@@ -623,7 +787,7 @@
         state.timerRemainingSec = 0;
         stopTimer();
         playChime('done');
-        showToast(`Match ${state.currentMatchIndex + 1} time is up! Tap Next Match.`);
+        showToast(`Round ${state.currentRoundIndex + 1} time is up!`);
       }
       renderTimerUI();
     }, 1000);
@@ -638,40 +802,60 @@
     renderTimerUI();
   }
 
-  function jumpToMatch(index) {
+  function jumpToRound(roundIdx, courtIdx = 0) {
     if (!state.schedule) return;
     stopTimer();
-    const clamped = Math.max(0, Math.min(index, state.schedule.matches.length - 1));
-    state.currentMatchIndex = clamped;
-    state.schedule.matches.forEach((m, i) => {
-      if (i < clamped) m.status = 'completed';
-      else if (i === clamped) m.status = 'live';
-      else if (m.status === 'live') m.status = 'upcoming';
+    const clampedR = Math.max(0, Math.min(roundIdx, state.schedule.rounds.length - 1));
+    state.currentRoundIndex = clampedR;
+    state.selectedCourtIndex = Math.max(
+      0,
+      Math.min(courtIdx, state.schedule.rounds[clampedR].games.length - 1)
+    );
+    state.schedule.rounds.forEach((r, i) => {
+      if (i < clampedR) r.status = 'completed';
+      else if (i === clampedR) r.status = 'live';
+      else if (r.status === 'live') r.status = 'upcoming';
     });
-    state.timerRemainingSec = state.schedule.matches[clamped].durationMin * 60;
-    state.schedule.stats = S.computeStats(state.schedule.players, state.schedule.matches, state.schedule.mode);
+    state.timerRemainingSec = state.schedule.rounds[clampedR].durationMin * 60;
+    state.schedule.stats = S.computeStats(
+      state.schedule.players,
+      state.schedule.rounds,
+      state.schedule.mode,
+      state.schedule.activeCourts
+    );
     saveState();
     switchTab('live');
   }
 
-  function advanceNextMatch() {
+  function advanceNextRound() {
     if (!state.schedule) return;
     stopTimer();
-    const cur = state.schedule.matches[state.currentMatchIndex];
+    const cur = state.schedule.rounds[state.currentRoundIndex];
     if (cur) cur.status = 'completed';
 
-    if (state.currentMatchIndex < state.schedule.matches.length - 1) {
-      state.currentMatchIndex++;
-      const next = state.schedule.matches[state.currentMatchIndex];
+    if (state.currentRoundIndex < state.schedule.rounds.length - 1) {
+      state.currentRoundIndex++;
+      state.selectedCourtIndex = 0;
+      const next = state.schedule.rounds[state.currentRoundIndex];
       next.status = 'live';
       state.timerRemainingSec = next.durationMin * 60;
       playChime('next');
-      state.schedule.stats = S.computeStats(state.schedule.players, state.schedule.matches, state.schedule.mode);
+      state.schedule.stats = S.computeStats(
+        state.schedule.players,
+        state.schedule.rounds,
+        state.schedule.mode,
+        state.schedule.activeCourts
+      );
       saveState();
       renderLiveView();
-      showToast(`Now playing Match ${next.matchNumber}!`);
+      showToast(`Now playing ${state.schedule.activeCourts > 1 ? 'Round' : 'Match'} ${next.roundNumber}!`);
     } else {
-      state.schedule.stats = S.computeStats(state.schedule.players, state.schedule.matches, state.schedule.mode);
+      state.schedule.stats = S.computeStats(
+        state.schedule.players,
+        state.schedule.rounds,
+        state.schedule.mode,
+        state.schedule.activeCourts
+      );
       saveState();
       playChime('done');
       showToast('Session complete! Great games 🏸');
@@ -681,74 +865,113 @@
 
   // ==================== SCHEDULE VIEW ====================
   function renderScheduleView() {
-    if (!state.schedule) buildNewSchedule();
+    if (!state.schedule || !state.schedule.rounds) buildNewSchedule();
     const sch = state.schedule;
-    const modeLabel = sch.mode === 'doubles' ? 'Doubles (2v2)' : 'Singles (1v1)';
+    const isMulti = sch.activeCourts > 1;
+    const modeLabel = sch.mode === 'doubles' ? 'Doubles' : 'Singles';
+    const courtLabel = isMulti ? `${sch.activeCourts} courts` : '1 court';
     document.getElementById('scheduleMeta').textContent =
-      `${sch.matches.length} matches · ${sch.timing.totalMinutes} min · ${modeLabel}`;
+      `${sch.rounds.length} ${isMulti ? 'rounds' : 'matches'} · ${courtLabel} · ${sch.timing.totalMinutes} min · ${modeLabel}`;
 
     const container = document.getElementById('matchTimeline');
     container.innerHTML = '';
 
-    sch.matches.forEach((m, idx) => {
+    const renderTeamLines = (ids, serverId) =>
+      ids
+        .map((id) => {
+          const p = getPlayerById(id);
+          if (!p) return '';
+          const isSrv = p.id === serverId;
+          return `
+            <div class="team-player-line">
+              <span class="avatar-dot sm" style="background:${p.color}">${escapeHtml(p.initials)}</span>
+              <span>${escapeHtml(p.name)}${isSrv ? ' 🏸' : ''}</span>
+            </div>
+          `;
+        })
+        .join('');
+
+    sch.rounds.forEach((r, rIdx) => {
       const card = document.createElement('div');
-      card.className = `match-card ${m.status}`;
+      card.className = `match-card ${r.status}`;
 
-      const statusLabel = m.status === 'live' ? 'Live' : m.status === 'completed' ? 'Done' : 'Up Next';
-      const srv = getPlayerById(m.firstServerId);
-      const hasScore = m.scoreA > 0 || m.scoreB > 0;
+      const statusLabel = r.status === 'live' ? 'Live' : r.status === 'completed' ? 'Done' : 'Up Next';
 
-      const renderTeamLines = (ids) =>
-        ids
-          .map((id) => {
-            const p = getPlayerById(id);
-            if (!p) return '';
-            const isSrv = p.id === m.firstServerId;
-            return `
-              <div class="team-player-line">
-                <span class="avatar-dot sm" style="background:${p.color}">${escapeHtml(p.initials)}</span>
-                <span>${escapeHtml(p.name)}${isSrv ? ' 🏸' : ''}</span>
+      const courtsHtml = r.games
+        .map((g, cIdx) => {
+          const srv = getPlayerById(g.firstServerId);
+          const hasScore = g.scoreA > 0 || g.scoreB > 0;
+          return `
+            <div class="court-sub-block" data-ridx="${rIdx}" data-cidx="${cIdx}">
+              ${
+                isMulti
+                  ? `<div class="court-sub-header">
+                       <span class="court-sub-label">Court ${g.courtNumber}</span>
+                       <span class="court-sub-score">${hasScore ? `Score: ${g.scoreA} – ${g.scoreB}` : `🏸 ${escapeHtml(srv ? srv.name : '')} serves`}</span>
+                     </div>`
+                  : ''
+              }
+              <div class="match-teams-row">
+                <div class="team-pill-box">${renderTeamLines(g.teamA, g.firstServerId)}</div>
+                <span class="vs-chip">VS</span>
+                <div class="team-pill-box team-b">${renderTeamLines(g.teamB, g.firstServerId)}</div>
               </div>
-            `;
-          })
-          .join('');
+              ${
+                !isMulti
+                  ? `<div class="match-card-footer">
+                       <span class="server-tag">🏸 First serve: ${escapeHtml(srv ? srv.name : '')}</span>
+                       ${
+                         r.resting.length
+                           ? `<span class="rest-inline">Rest: ${r.resting.map((id) => escapeHtml(getPlayerById(id)?.name || id)).join(', ')}</span>`
+                           : hasScore
+                           ? `<span class="rest-inline">Score: ${g.scoreA} – ${g.scoreB}</span>`
+                           : `<span class="rest-inline">${r.durationMin} min</span>`
+                       }
+                     </div>`
+                  : ''
+              }
+            </div>
+          `;
+        })
+        .join('');
 
-      const restHtml =
-        m.resting && m.resting.length
-          ? `<span class="rest-inline">Rest: ${m.resting.map((id) => escapeHtml(getPlayerById(id)?.name || id)).join(', ')}</span>`
-          : hasScore
-          ? `<span class="rest-inline">Score: ${m.scoreA} – ${m.scoreB}</span>`
-          : `<span class="rest-inline">${m.durationMin} min</span>`;
+      const multiFooter = isMulti
+        ? `<div class="match-card-footer">
+             <span class="rest-inline">${
+               r.resting.length
+                 ? `Rest: ${r.resting.map((id) => escapeHtml(getPlayerById(id)?.name || id)).join(', ')}`
+                 : 'All players active'
+             }</span>
+             <span class="rest-inline">${r.durationMin} min</span>
+           </div>`
+        : '';
 
       card.innerHTML = `
         <div class="match-card-top">
           <div class="match-card-meta">
-            <span class="match-num-badge">Match ${m.matchNumber}</span>
-            <span class="match-time-txt">${S.formatMinutesRange(m.startMin, m.endMin)}</span>
+            <span class="match-num-badge">${isMulti ? `Round ${r.roundNumber}` : `Match ${r.roundNumber}`}</span>
+            <span class="match-time-txt">${S.formatMinutesRange(r.startMin, r.endMin)}</span>
           </div>
-          <span class="status-badge ${m.status}">${statusLabel}</span>
+          <span class="status-badge ${r.status}">${statusLabel}</span>
         </div>
-        <div class="match-teams-row">
-          <div class="team-pill-box">${renderTeamLines(m.teamA)}</div>
-          <span class="vs-chip">VS</span>
-          <div class="team-pill-box team-b">${renderTeamLines(m.teamB)}</div>
-        </div>
-        <div class="match-card-footer">
-          <span class="server-tag">🏸 First serve: ${escapeHtml(srv ? srv.name : '')}</span>
-          ${restHtml}
-        </div>
+        ${courtsHtml}
+        ${multiFooter}
       `;
 
-      card.addEventListener('click', () => jumpToMatch(idx));
+      card.addEventListener('click', (e) => {
+        const sub = e.target.closest('.court-sub-block');
+        const cIdx = sub ? Number(sub.dataset.cidx) : 0;
+        jumpToRound(rIdx, cIdx);
+      });
       container.appendChild(card);
     });
   }
 
   // ==================== FAIRNESS VIEW ====================
   function renderFairnessView() {
-    if (!state.schedule) buildNewSchedule();
+    if (!state.schedule || !state.schedule.rounds) buildNewSchedule();
     const sch = state.schedule;
-    sch.stats = S.computeStats(sch.players, sch.matches, sch.mode);
+    sch.stats = S.computeStats(sch.players, sch.rounds, sch.mode, sch.activeCourts);
     const st = sch.stats;
 
     document.getElementById('fairnessPct').textContent = `${st.fairnessScore}%`;
@@ -761,7 +984,9 @@
     } else {
       checks.push(`✓ Play range: ${st.minPlay}–${st.maxPlay} matches per player`);
     }
-    if (sch.mode === 'doubles') {
+    if (sch.activeCourts > 1) {
+      checks.push(`✓ Rotated across ${sch.activeCourts} courts (${st.totalGames} total matches)`);
+    } else if (sch.mode === 'doubles') {
       if (st.isPerfectPairs) {
         const each = st.pairList[0]?.together || 0;
         checks.push(`✓ Every doubles team pair plays ${each}× together`);
@@ -778,15 +1003,18 @@
     }
 
     document.getElementById('fairnessChecks').innerHTML = checks.map((c) => `<li>${escapeHtml(c)}</li>`).join('');
-    document.getElementById('fairnessTotalMin').textContent = `${sch.timing.usedMinutes} min court time`;
+    document.getElementById('fairnessTotalMin').textContent = `${sch.timing.usedMinutes} min · ${sch.activeCourts} ${sch.activeCourts === 1 ? 'court' : 'courts'}`;
 
-    // Per-player breakdown
     const statsList = document.getElementById('playerStatsList');
     const maxMin = Math.max(1, ...st.playerStats.map((ps) => ps.playMinutes));
 
     statsList.innerHTML = st.playerStats
       .map((ps) => {
         const pct = Math.round((ps.playMinutes / maxMin) * 100);
+        const courtSplit =
+          sch.activeCourts > 1
+            ? `<span class="stat-chip">${ps.courtCounts.map((cnt, i) => `C${i + 1}:${cnt}`).join(' ')}</span>`
+            : '';
         return `
           <div class="stat-row">
             <div class="stat-row-top">
@@ -797,6 +1025,7 @@
               <div class="stat-badges">
                 <span class="stat-chip">${ps.matchesPlayed} games · ${ps.playMinutes}m</span>
                 <span class="stat-chip serve">🏸 ${ps.firstServes} ${ps.firstServes === 1 ? 'serve' : 'serves'}</span>
+                ${courtSplit}
                 ${ps.restMatches > 0 ? `<span class="stat-chip">${ps.restMatches} rest</span>` : ''}
                 ${ps.wins > 0 ? `<span class="stat-chip">${ps.wins}W</span>` : ''}
               </div>
@@ -809,13 +1038,14 @@
       })
       .join('');
 
-    // Partnerships / Matchups Grid
     document.getElementById('pairingsTitle').textContent =
       sch.mode === 'doubles' ? 'Team Combinations' : 'Head-to-Head Matchups';
     document.getElementById('pairingsSubtitle').textContent =
       sch.mode === 'doubles' ? 'Teammates & opponents' : 'Times faced each other';
 
-    document.getElementById('pairingsGrid').innerHTML = st.pairList
+    // Show pairs sorted by active pairings first (especially neat for 8–16 players)
+    const displayPairs = st.pairList.filter((p) => p.together > 0 || p.against > 0 || sch.players.length <= 6);
+    document.getElementById('pairingsGrid').innerHTML = displayPairs
       .map((pair) => {
         return `
           <div class="pair-row">
@@ -838,19 +1068,16 @@
 
   // ==================== EVENT BINDINGS ====================
   function bindEvents() {
-    // Bottom nav
     document.querySelectorAll('.nav-item').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // Theme toggle
     document.getElementById('btnThemeToggle').addEventListener('click', () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       applyTheme();
       saveState();
     });
 
-    // Sound toggle
     document.getElementById('btnSoundToggle').addEventListener('click', () => {
       state.soundEnabled = !state.soundEnabled;
       applySoundIcon();
@@ -859,26 +1086,32 @@
       saveState();
     });
 
-    // Add player
-    document.getElementById('btnAddPlayer').addEventListener('click', () => {
-      const cfg = state.config;
-      if (cfg.players.length >= 8) return;
-      const usedNames = new Set(cfg.players.map((p) => p.name.toLowerCase()));
-      let nextName = DEFAULT_NAMES.find((n) => !usedNames.has(n.toLowerCase())) || `Player ${cfg.players.length + 1}`;
-      const newId = `p${Date.now().toString(36).slice(-4)}${cfg.players.length}`;
-      cfg.players.push({
-        id: newId,
-        name: nextName,
-        color: S.PLAYER_COLORS[cfg.players.length % S.PLAYER_COLORS.length],
+    // Courts chips
+    document.querySelectorAll('#courtChips .pill-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.config.courts = Number(chip.dataset.courts);
+        renderSetupView();
+        saveState();
       });
-      if (cfg.players.length === 4) {
-        cfg.mode = 'doubles';
-      }
+    });
+
+    // Auto-fill players helper for multi-court
+    document.getElementById('btnAutoFillPlayers').addEventListener('click', () => {
+      const perCourt = state.config.mode === 'doubles' && state.config.players.length >= 4 ? 4 : state.config.mode === 'doubles' ? 4 : 2;
+      addPlayersUpTo(state.config.courts * perCourt);
       renderSetupView();
       saveState();
     });
 
-    // Mode buttons
+    // Add single player
+    document.getElementById('btnAddPlayer').addEventListener('click', () => {
+      if (state.config.players.length >= 16) return;
+      addPlayersUpTo(state.config.players.length + 1);
+      if (state.config.players.length === 4) state.config.mode = 'doubles';
+      renderSetupView();
+      saveState();
+    });
+
     document.getElementById('modeDoubles').addEventListener('click', () => {
       if (state.config.players.length < 4) return;
       state.config.mode = 'doubles';
@@ -891,7 +1124,6 @@
       saveState();
     });
 
-    // Duration chips & slider
     document.querySelectorAll('#durationChips .pill-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         state.config.totalMinutes = Number(chip.dataset.duration);
@@ -905,7 +1137,6 @@
       saveState();
     });
 
-    // Round length chips
     document.querySelectorAll('#roundChips .pill-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         state.config.roundMinutes = Number(chip.dataset.round);
@@ -914,7 +1145,6 @@
       });
     });
 
-    // Break chips
     document.querySelectorAll('#breakChips .pill-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         state.config.breakMinutes = Number(chip.dataset.break);
@@ -923,52 +1153,60 @@
       });
     });
 
-    // Generate schedule button
     document.getElementById('btnGenerateSchedule').addEventListener('click', () => {
-      // Ensure no blank player names
       state.config.players.forEach((p, idx) => {
         if (!p.name || !p.name.trim()) p.name = `Player ${idx + 1}`;
         else p.name = p.name.trim();
       });
       buildNewSchedule();
-      showToast(`Fair ${state.schedule.matches.length}-match schedule ready!`);
+      const sch = state.schedule;
+      const msg =
+        sch.activeCourts > 1
+          ? `Fair ${sch.rounds.length}-round schedule across ${sch.activeCourts} courts ready!`
+          : `Fair ${sch.rounds.length}-match schedule ready!`;
+      showToast(msg);
       switchTab('live');
     });
 
-    // Live: Cycle starting server manually
+    // Live: Cycle starting server for active court
     document.getElementById('btnCycleServer').addEventListener('click', () => {
       if (!state.schedule) return;
-      const m = state.schedule.matches[state.currentMatchIndex];
-      const active = [...m.teamA, ...m.teamB];
-      const pos = active.indexOf(m.firstServerId);
+      const round = state.schedule.rounds[state.currentRoundIndex];
+      const g = round.games[state.selectedCourtIndex];
+      const active = [...g.teamA, ...g.teamB];
+      const pos = active.indexOf(g.firstServerId);
       const nextSrv = active[(pos + 1) % active.length];
-      m.firstServerId = nextSrv;
-      m.servingTeam = m.teamA.includes(nextSrv) ? 'A' : 'B';
-      const opp = m.servingTeam === 'A' ? m.teamB : m.teamA;
-      m.receiverId = opp[0];
+      g.firstServerId = nextSrv;
+      g.servingTeam = g.teamA.includes(nextSrv) ? 'A' : 'B';
+      const opp = g.servingTeam === 'A' ? g.teamB : g.teamA;
+      g.receiverId = opp[0];
 
-      // Put server at position [0] on their team so they start in Right court on even score
-      if (m.servingTeam === 'A' && m.teamA.length === 2 && m.teamA[1] === nextSrv) {
-        m.teamA = [m.teamA[1], m.teamA[0]];
+      if (g.servingTeam === 'A' && g.teamA.length === 2 && g.teamA[1] === nextSrv) {
+        g.teamA = [g.teamA[1], g.teamA[0]];
       }
-      if (m.servingTeam === 'B' && m.teamB.length === 2 && m.teamB[1] === nextSrv) {
-        m.teamB = [m.teamB[1], m.teamB[0]];
+      if (g.servingTeam === 'B' && g.teamB.length === 2 && g.teamB[1] === nextSrv) {
+        g.teamB = [g.teamB[1], g.teamB[0]];
       }
 
-      state.schedule.stats = S.computeStats(state.schedule.players, state.schedule.matches, state.schedule.mode);
+      state.schedule.stats = S.computeStats(
+        state.schedule.players,
+        state.schedule.rounds,
+        state.schedule.mode,
+        state.schedule.activeCourts
+      );
       saveState();
       renderLiveView();
     });
 
-    // Live: Timer buttons
+    // Live: Timer
     document.getElementById('btnTimerToggle').addEventListener('click', () => {
       if (state.timerRunning) stopTimer();
       else startTimer();
     });
     document.getElementById('btnTimerReset').addEventListener('click', () => {
       stopTimer();
-      const m = state.schedule?.matches[state.currentMatchIndex];
-      state.timerRemainingSec = (m ? m.durationMin : state.config.roundMinutes) * 60;
+      const r = state.schedule?.rounds[state.currentRoundIndex];
+      state.timerRemainingSec = (r ? r.durationMin : state.config.roundMinutes) * 60;
       renderTimerUI();
       saveState();
     });
@@ -977,35 +1215,59 @@
       renderTimerUI();
       saveState();
     });
-    document.getElementById('btnNextMatch').addEventListener('click', advanceNextMatch);
+    document.getElementById('btnNextMatch').addEventListener('click', advanceNextRound);
 
-    // Live: Scoreboard
-    const changeScore = (team, delta) => {
-      if (!state.schedule) return;
-      const m = state.schedule.matches[state.currentMatchIndex];
-      if (team === 'A') m.scoreA = Math.max(0, Math.min(30, (m.scoreA || 0) + delta));
-      else m.scoreB = Math.max(0, Math.min(30, (m.scoreB || 0) + delta));
-      saveState();
-      renderLiveView();
+    // Live: Manual Score Input (Team A & Team B)
+    const bindScoreInput = (inputEl, teamKey) => {
+      inputEl.addEventListener('focus', () => {
+        inputEl.select();
+      });
+      inputEl.addEventListener('input', () => {
+        if (!state.schedule) return;
+        const round = state.schedule.rounds[state.currentRoundIndex];
+        const game = round.games[state.selectedCourtIndex];
+        const raw = inputEl.value.trim();
+        let num = raw === '' ? 0 : parseInt(raw, 10);
+        if (Number.isNaN(num)) num = 0;
+        if (num < 0) num = 0;
+        if (num > 30) {
+          num = 30;
+          inputEl.value = '30';
+        }
+        if (teamKey === 'A') game.scoreA = num;
+        else game.scoreB = num;
+        saveState();
+        updateLiveScoreVisualsOnly();
+      });
+      inputEl.addEventListener('blur', () => {
+        if (!state.schedule) return;
+        const round = state.schedule.rounds[state.currentRoundIndex];
+        const game = round.games[state.selectedCourtIndex];
+        const val = teamKey === 'A' ? game.scoreA : game.scoreB;
+        inputEl.value = String(val);
+      });
     };
-    document.getElementById('btnScoreAPlus').addEventListener('click', () => changeScore('A', 1));
-    document.getElementById('btnScoreAMinus').addEventListener('click', () => changeScore('A', -1));
-    document.getElementById('btnScoreBPlus').addEventListener('click', () => changeScore('B', 1));
-    document.getElementById('btnScoreBMinus').addEventListener('click', () => changeScore('B', -1));
+
+    bindScoreInput(document.getElementById('inputScoreA'), 'A');
+    bindScoreInput(document.getElementById('inputScoreB'), 'B');
+
     document.getElementById('btnResetScore').addEventListener('click', () => {
       if (!state.schedule) return;
-      const m = state.schedule.matches[state.currentMatchIndex];
-      m.scoreA = 0;
-      m.scoreB = 0;
+      const round = state.schedule.rounds[state.currentRoundIndex];
+      const game = round.games[state.selectedCourtIndex];
+      game.scoreA = 0;
+      game.scoreB = 0;
+      document.getElementById('inputScoreA').value = '0';
+      document.getElementById('inputScoreB').value = '0';
       saveState();
-      renderLiveView();
+      updateLiveScoreVisualsOnly();
     });
 
     // Schedule: Shuffle & Copy
     document.getElementById('btnShuffleSchedule').addEventListener('click', () => {
       buildNewSchedule();
       renderScheduleView();
-      showToast('Shuffled match order — still 100% fair!');
+      showToast('Shuffled rotation — still fair across courts!');
     });
     document.getElementById('btnShareSchedule').addEventListener('click', async () => {
       if (!state.schedule) return;

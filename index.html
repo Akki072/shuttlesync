@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0A664F" />
-  <meta name="description" content="ShuttleSync — Fair badminton match rotation, team combinations, and server scheduler for mobile." />
+  <meta name="description" content="ShuttleSync — Multi-court badminton match rotation, team combinations, and server scheduler for mobile." />
   <title>ShuttleSync — Badminton Court Scheduler</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
@@ -30,7 +30,7 @@
         </div>
         <div class="brand-text">
           <h1>ShuttleSync</h1>
-          <span class="brand-subtitle" id="headerSubtitle">4 Players · 90 min · Doubles</span>
+          <span class="brand-subtitle" id="headerSubtitle">4 Players · 1 Court · 90 min</span>
         </div>
       </div>
 
@@ -73,7 +73,46 @@
       <section class="view" id="view-setup" aria-label="Session Setup">
         <div class="section-intro">
           <h2>Plan Your Court Session</h2>
-          <p>Set players and court time — we balance every team combo, rest turn, and first serve.</p>
+          <p>Set courts, players, and booking time — we balance every team combo, court turn, rest, and first serve.</p>
+        </div>
+
+        <!-- Courts & Format Card -->
+        <div class="card">
+          <div class="field-group">
+            <div class="field-label-row">
+              <label for="courtChips">Number of Courts</label>
+              <strong class="accent-value" id="courtsDisplay">1 court</strong>
+            </div>
+            <div class="chip-row" id="courtChips">
+              <button type="button" class="pill-chip active" data-courts="1">1 Court</button>
+              <button type="button" class="pill-chip" data-courts="2">2 Courts</button>
+              <button type="button" class="pill-chip" data-courts="3">3 Courts</button>
+              <button type="button" class="pill-chip" data-courts="4">4 Courts</button>
+            </div>
+            <div class="court-capacity-banner hidden" id="courtCapacityBanner">
+              <span id="courtCapacityText">Need 8+ players to fill 2 Doubles courts simultaneously.</span>
+              <button type="button" class="btn-inline-fill" id="btnAutoFillPlayers">+ Fill Players</button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="field-group">
+            <div class="field-label-row">
+              <label>Game Format</label>
+            </div>
+            <div class="segmented" role="radiogroup" aria-label="Game format">
+              <button type="button" class="seg-btn active" id="modeDoubles" data-mode="doubles">
+                <span>Doubles</span>
+                <small>2 vs 2 per court</small>
+              </button>
+              <button type="button" class="seg-btn" id="modeSingles" data-mode="singles">
+                <span>Singles</span>
+                <small>1 vs 1 per court</small>
+              </button>
+            </div>
+            <p class="field-hint hidden" id="doublesHint">Add at least 4 players to enable Doubles (2v2).</p>
+          </div>
         </div>
 
         <!-- Players Card -->
@@ -81,32 +120,15 @@
           <div class="card-header">
             <div>
               <h3>Players</h3>
-              <span class="muted-sm" id="playerCountHint">4 players on 1 court</span>
+              <span class="muted-sm" id="playerCountHint">4 players · All on court every round</span>
             </div>
             <button class="btn-chip-add" id="btnAddPlayer" type="button">+ Add Player</button>
           </div>
           <div class="player-list" id="setupPlayerList"></div>
         </div>
 
-        <!-- Format & Time Card -->
+        <!-- Booking Time & Pacing Card -->
         <div class="card">
-          <div class="card-header">
-            <h3>Game Format</h3>
-          </div>
-          <div class="segmented" role="radiogroup" aria-label="Game format">
-            <button type="button" class="seg-btn active" id="modeDoubles" data-mode="doubles">
-              <span>Doubles</span>
-              <small>2 vs 2</small>
-            </button>
-            <button type="button" class="seg-btn" id="modeSingles" data-mode="singles">
-              <span>Singles</span>
-              <small>1 vs 1</small>
-            </button>
-          </div>
-          <p class="field-hint hidden" id="doublesHint">Add at least 4 players to enable Doubles (2v2).</p>
-
-          <div class="divider"></div>
-
           <div class="field-group">
             <div class="field-label-row">
               <label for="durationSlider">Court Booking Time</label>
@@ -125,8 +147,8 @@
 
           <div class="field-group">
             <div class="field-label-row">
-              <label for="roundChips">Match Length</label>
-              <strong class="accent-value" id="roundDisplay">15 min / match</strong>
+              <label for="roundChips">Round Length</label>
+              <strong class="accent-value" id="roundDisplay">15 min / round</strong>
             </div>
             <div class="chip-row" id="roundChips">
               <button type="button" class="pill-chip" data-round="10">10m</button>
@@ -161,7 +183,7 @@
           <div class="preview-icon">🏸</div>
           <div class="preview-text">
             <strong id="previewHeadline">6 matches · 15 min each</strong>
-            <span id="previewSubline">Every doubles combination plays 2× · 90 of 90 min used</span>
+            <span id="previewSubline">All 3 team combos play 2× each · Full 90 min used</span>
           </div>
         </div>
 
@@ -187,20 +209,26 @@
           </div>
         </div>
 
+        <!-- Multi-Court Selector Strip (shown when activeCourts > 1) -->
+        <div class="court-tabs hidden" id="liveCourtTabs" role="tablist" aria-label="Select court"></div>
+
         <!-- Interactive Badminton Court SVG Card -->
         <div class="court-card">
           <div class="court-team-strip top">
-            <span class="team-dot team-a"></span>
-            <span class="team-strip-label" id="courtTeamALabel">Team 1: Alex &amp; Maya</span>
+            <div class="court-team-left">
+              <span class="team-dot team-a"></span>
+              <span class="team-strip-label" id="courtTeamALabel">Team 1: Alex &amp; Maya</span>
+            </div>
+            <span class="court-badge-tag hidden" id="liveCourtLabelTag">COURT 1</span>
           </div>
 
-          <div class="court-svg-wrap" id="courtSvgWrap" aria-label="Badminton court player positions">
-            <!-- Dynamically rendered crisp SVG badminton court -->
-          </div>
+          <div class="court-svg-wrap" id="courtSvgWrap" aria-label="Badminton court player positions"></div>
 
           <div class="court-team-strip bottom">
-            <span class="team-dot team-b"></span>
-            <span class="team-strip-label" id="courtTeamBLabel">Team 2: Sam &amp; Jordan</span>
+            <div class="court-team-left">
+              <span class="team-dot team-b"></span>
+              <span class="team-strip-label" id="courtTeamBLabel">Team 2: Sam &amp; Jordan</span>
+            </div>
           </div>
 
           <!-- Serve Instruction Callout -->
@@ -212,16 +240,67 @@
                 <div class="serve-sub" id="serveSub">Right service court → to Sam</div>
               </div>
             </div>
-            <button type="button" class="btn-subtle-sm" id="btnCycleServer" title="Change starting server for this match">
+            <button type="button" class="btn-subtle-sm" id="btnCycleServer" title="Change starting server for this court">
               Switch
             </button>
           </div>
         </div>
 
-        <!-- Resting Players Strip (only visible when >4 players or singles with >2 players) -->
+        <!-- Resting Players Strip -->
         <div class="rest-strip hidden" id="liveRestStrip">
           <span class="rest-label">Resting this round:</span>
           <div class="rest-chips" id="liveRestChips"></div>
+        </div>
+
+        <!-- Manual Scoreboard Card -->
+        <div class="card score-card">
+          <div class="card-header compact">
+            <h3 id="scoreCardTitle">Match Score <span class="muted-tag">Type score · 0–30</span></h3>
+            <button type="button" class="btn-text-sm" id="btnResetScore">Clear</button>
+          </div>
+          <div class="score-grid">
+            <label class="score-box team-a-box" for="inputScoreA">
+              <div class="score-team-name" id="scoreTeamAName">Alex &amp; Maya</div>
+              <input
+                type="number"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                min="0"
+                max="30"
+                value="0"
+                id="inputScoreA"
+                class="score-input"
+                aria-label="Team 1 score"
+              />
+            </label>
+            <div class="score-vs">VS</div>
+            <label class="score-box team-b-box" for="inputScoreB">
+              <div class="score-team-name" id="scoreTeamBName">Sam &amp; Jordan</div>
+              <input
+                type="number"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                min="0"
+                max="30"
+                value="0"
+                id="inputScoreB"
+                class="score-input"
+                aria-label="Team 2 score"
+              />
+            </label>
+          </div>
+          <div class="service-rule-hint" id="serviceRuleHint">
+            Score 0–0 (Even) · Serving from Right service court
+          </div>
+        </div>
+
+        <!-- All Courts Overview Strip (when >1 court) -->
+        <div class="card hidden" id="liveAllCourtsCard">
+          <div class="card-header compact">
+            <h3>All Courts This Round</h3>
+            <span class="muted-sm">Tap a court to view</span>
+          </div>
+          <div class="all-courts-list" id="liveAllCourtsList"></div>
         </div>
 
         <!-- Live Countdown Timer Card -->
@@ -250,44 +329,14 @@
                 <rect x="6" y="4" width="4" height="16" rx="1"/>
                 <rect x="14" y="4" width="4" height="16" rx="1"/>
               </svg>
-              <span id="timerToggleLabel">Start Match</span>
+              <span id="timerToggleLabel">Start Round</span>
             </button>
             <button type="button" class="btn-next-match" id="btnNextMatch">
-              <span id="nextMatchBtnLabel">Next Match</span>
+              <span id="nextMatchBtnLabel">Next Round</span>
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="9 18 15 12 9 6"/>
               </svg>
             </button>
-          </div>
-        </div>
-
-        <!-- Optional Live Scoreboard -->
-        <div class="card score-card">
-          <div class="card-header compact">
-            <h3>Quick Score <span class="muted-tag">Optional · to 21</span></h3>
-            <button type="button" class="btn-text-sm" id="btnResetScore">Clear</button>
-          </div>
-          <div class="score-grid">
-            <div class="score-box team-a-box">
-              <div class="score-team-name" id="scoreTeamAName">Alex &amp; Maya</div>
-              <div class="score-controls">
-                <button type="button" class="score-btn" id="btnScoreAMinus" aria-label="Decrease Team 1 score">−</button>
-                <span class="score-val" id="scoreAVal">0</span>
-                <button type="button" class="score-btn plus" id="btnScoreAPlus" aria-label="Increase Team 1 score">+</button>
-              </div>
-            </div>
-            <div class="score-vs">VS</div>
-            <div class="score-box team-b-box">
-              <div class="score-team-name" id="scoreTeamBName">Sam &amp; Jordan</div>
-              <div class="score-controls">
-                <button type="button" class="score-btn" id="btnScoreBMinus" aria-label="Decrease Team 2 score">−</button>
-                <span class="score-val" id="scoreBVal">0</span>
-                <button type="button" class="score-btn plus" id="btnScoreBPlus" aria-label="Increase Team 2 score">+</button>
-              </div>
-            </div>
-          </div>
-          <div class="service-rule-hint" id="serviceRuleHint">
-            Score 0–0 (Even) · Serving from Right service court
           </div>
         </div>
 
@@ -306,7 +355,7 @@
         <div class="schedule-toolbar">
           <div>
             <h2>Match Schedule</h2>
-            <p class="muted-sm" id="scheduleMeta">6 matches · 90 min · Doubles</p>
+            <p class="muted-sm" id="scheduleMeta">6 rounds · 1 court · 90 min</p>
           </div>
           <div class="toolbar-btns">
             <button type="button" class="btn-outline-sm" id="btnShuffleSchedule" title="Shuffle order while preserving fairness">
